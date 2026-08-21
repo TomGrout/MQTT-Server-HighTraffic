@@ -1,0 +1,15 @@
+docker run -it -p 1883:1883 eclipse-mosquitto
+local broker allows more traffic throughput
+(public ones like emqx rate limit at 100kb/10msgs /sec)
+
+
+The PostgreSQL "Timeout Exceeded" Error
+Why it happened: Your Node server was receiving thousands of messages a second, triggering a 500-record batch flush multiple times per second. Postgres takes a few milliseconds to process an UNNEST query.
+Because your dbPool is limited to 20 concurrent connections (max: 20), the 21st concurrent flush had to wait in line. Because you set connectionTimeoutMillis: 2000, any flush that waited in line for more than 2 seconds was violently aborted by the pool.
+-
+The Fix: Implement a Mutex Lock & Retry Strategy
+To survive a relentless firehose of data, your batcher needs a Mutex Lock (isFlushing). This guarantees that Node only ever talks to Postgres using one database connection at a time.
+If a million messages arrive while Postgres is currently saving a batch, the in-memory array simply grows larger. Once Postgres finishes, it grabs the new massive array and saves it.
+
+Backpressure: By using a lock (isFlushing), you converted network pressure into memory pressure. Instead of crashing the database pool, the Node array will safely grow up to 10,000+ items in RAM, and then flush them in one giant UNNEST SQL execution (which Postgres handles brilliantly).
+
