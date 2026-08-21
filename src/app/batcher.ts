@@ -20,7 +20,7 @@ export class TelemetryBatcher {
   constructor(maxSize = 10000, flushIntervalMs = 2000) {
     this.MAX_SIZE = maxSize;
     
-    fs.writeFileSync(this.csvPath, "Time,Received,Written,Buffer,DropRate\n");
+    // fs.writeFileSync(this.csvPath, "Time,Received,Written,Buffer,DropRate\n");
 
     // Set up the N-second time threshold
     this.timer = setInterval(() => {
@@ -38,10 +38,10 @@ export class TelemetryBatcher {
       process.stdout.write(
         `\r[METRICS] Recv: ${this.stats.received} | Disk: ${this.stats.written} | Buffer: ${this.buffer.length} | Missing: ${dropRate}%   `
       );
-      const csvRow = `${this.timeElapsed},${this.stats.received},${this.stats.written},${this.buffer.length},${dropRate}\n`;
-      fs.appendFile(this.csvPath, csvRow, (err) => {
-        if (err) console.error("\n[Error] Failed to write CSV", err);
-      });
+      // const csvRow = `${this.timeElapsed},${this.stats.received},${this.stats.written},${this.buffer.length},${dropRate}\n`;
+      // fs.appendFile(this.csvPath, csvRow, (err) => {
+      //   if (err) console.error("\n[Error] Failed to write CSV", err);
+      // });
  
     }, flushIntervalMs);
   }
