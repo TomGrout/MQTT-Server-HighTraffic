@@ -2,7 +2,15 @@ import type { ValidatedTelemetry } from "../../app/validators.ts"
 import { dbPool } from "./pool.ts"
 
 // ValidatedTelemetry -> column arrays -> single SQL execution
-// Postgres UNNEST makes 9 parameter arrays intp table rows
+// Postgres UNNEST makes 9 parameter arrays into table rows
+
+export interface TelemetryQueryFilters {
+  source?: string;
+  vehicleClass?: string;
+  from?: string;
+  to?: string;
+  bucket?: string;
+}
 
 export async function batchInsertManyTelemetry(payloads: ValidatedTelemetry[]): Promise<void> {
   if (payloads.length === 0) return;
@@ -52,8 +60,8 @@ export async function batchInsertManyTelemetry(payloads: ValidatedTelemetry[]): 
       track_id, vehicle_class, direction, confidence
     )
     SELECT * FROM UNNEST(
-      $1::timestamptz[], $2::varchar[], $3::real[], $4::integer[], $5::integer[],
-      $6::integer[], $7::varchar[], $8::varchar[], $9::real[]
+      $1::timestamptz[], $2::text[], $3::real[], $4::integer[], $5::integer[],
+      $6::integer[], $7::text[], $8::text[], $9::real[]
     )
   `;
 
@@ -68,4 +76,83 @@ export async function batchInsertManyTelemetry(payloads: ValidatedTelemetry[]): 
   } finally {
     client.release();
   }
+}
+
+// get all cams snapshot stats
+export async function getLatestCameraSnapshots() {
+  const query = `
+    SELECT DISTINCT ON (source)
+      source, recorded_at, fps, totals
+    FROM traffic_telemetry
+    ORDER BY source, recorded_at DESC;
+  `;
+  const { rows } = await dbPool.query(query);
+  return rows;
+}
+
+// time bucket aggregation (timescaledb time_bucket)
+export async function getAggregatedTelemetry(filters: TelemetryQueryFilters) {
+  const bucket = filters.bucket || "1 hour";
+  const params: any[] = [bucket];
+  let paramIndex = 2;
+
+  let whereClauses: string[] = [];
+
+  if (filters.source) {
+    whereClauses.push(`source = $${paramIndex++}`);
+    params.push(filters.source);
+  }
+
+  if(filters.from) {
+    whereClauses.push(`recorded_at >= $${paramIndex++}`);
+    params.push(filters.from);
+  }
+
+  if (filters.to) {
+    whereClauses.push(`recorded_at <= $${paramIndex++}`);
+    params.push(filters.to);
+  }
+
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")} ` : "";
+
+  // query unnesting events to group by bucket, camera, class and direction
+  const query = `
+    SELECT 
+      time_bucket($1::interval, recorded_at) AS time_interval,
+      source,
+      vehicle_class,
+      direction,
+      COUNT(*) AS total_count,
+      ROUND(AVG(confidence::numeric), 2) AS avg_confidence
+    FROM traffic_telemetry
+    ${whereSql}
+    GROUP BY time_interval, source, vehicle_class, direction
+    ORDER BY time_interval DESC, total_count DESC;
+  `;
+
+  const { rows } = await dbPool.query(query, params);
+  return rows;
+}
+
+// paginated raw crossing events
+export async function getRawEvents(source?: string, limit = 100, offset = 0) {
+  const params: any[] = [limit, offset];
+  let whereClause = "";
+
+  if (source) {
+    whereClause = "WHERE source = $3";
+    params.push(source);
+  }
+
+  const query = `
+    SELECT
+      id, source, recorded_at, fps, events, totals
+    FROM traffic_telemetry
+    ${whereClause}
+    ORDER BY recorded_at DESC
+    LIMIT $1 OFFSET $2;
+  `;
+
+  const { rows } = await dbPool.query(query, params);
+  return rows;
 }

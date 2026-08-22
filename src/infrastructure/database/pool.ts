@@ -1,5 +1,5 @@
 import { Pool } from "pg"
-import "dotenv/config";
+import "dotenv/config"
 
 export const dbPool = new Pool({
   host: process.env.DB_HOST || "localhost",

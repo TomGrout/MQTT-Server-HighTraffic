@@ -5,6 +5,8 @@ import compression from "compression"
 import http from "http"
 import { WebSocketServer, WebSocket } from "ws";
 import { TelemetryPayload } from "../../domain/telemetry.types.ts"
+import { telemetryRouter } from "./routes/telemetry.routes.ts"
+import os from "os"
 
 const app = express();
 export const server = http.createServer(app);
@@ -59,7 +61,12 @@ app.use(express.json({
 }))
 
 app.use(helmet());
+
+app.use("/api/telemetry", telemetryRouter)
+
 app.get("/health", (req, res) => {
+  const containerId = os.hostname();
+  console.log(`[HTTP] Health check on ${containerId}`)
   res.send("Health OK");
 });
 

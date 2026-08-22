@@ -2,7 +2,7 @@ import { server } from "./infrastructure/http/server.ts"
 import { startMqttSub, batcher } from "./infrastructure/mqtt/subscriber.ts"
 import "dotenv/config";
 
-server.listen(5000, () => {
+server.listen(5000, "0.0.0.0", () => {
     console.log("Server listening on port 5000");
 
 });

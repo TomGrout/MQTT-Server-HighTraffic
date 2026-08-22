@@ -6,7 +6,7 @@ import mqtt from "mqtt"
 import "dotenv/config"
 
 const MQTT_BROKER = process.env.MQTT_BROKER || "mqtt://broker.emqx.io:1883";
-const MQTT_TOPIC = "dalby/traffic/#";
+const MQTT_TOPIC = "$share/backend_cluster/dalby/traffic/#";
 
 // Initialize batcher
 export const batcher = new TelemetryBatcher();
