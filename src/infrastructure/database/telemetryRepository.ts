@@ -92,42 +92,38 @@ export async function getLatestCameraSnapshots() {
 
 // time bucket aggregation (timescaledb time_bucket)
 export async function getAggregatedTelemetry(filters: TelemetryQueryFilters) {
-  const bucket = filters.bucket || "1 hour";
-  const params: any[] = [bucket];
-  let paramIndex = 2;
-
+  const window = filters.bucket || "1 hour"; 
+  const params: any[] = [];
+  let paramIndex = 1;
   let whereClauses: string[] = [];
 
-  if (filters.source) {
+  // 1. Smart Routing: Raw table for recent data (instant), Views for history
+  const isRaw = window === "15 minutes" || window === "1 hour";
+  const tableName = isRaw ? "traffic_telemetry" : (window === "1 day" ? "traffic_15m" : "traffic_1h");
+  const timeCol = isRaw ? "recorded_at" : "bucket";
+  
+  // Raw table uses COUNT(*), Views use SUM(count)
+  const aggFunc = isRaw ? "COUNT(*)" : "SUM(count)";
+
+  // 2. ENFORCE THE TIME WINDOW (This fixes the 450k bug)
+  whereClauses.push(`${timeCol} >= NOW() - INTERVAL '${window}'`);
+
+  if (filters.source && filters.source !== "AllCameras") {
     whereClauses.push(`source = $${paramIndex++}`);
     params.push(filters.source);
   }
 
-  if(filters.from) {
-    whereClauses.push(`recorded_at >= $${paramIndex++}`);
-    params.push(filters.from);
-  }
+  const whereSql = `WHERE ` + whereClauses.join(" AND ");
 
-  if (filters.to) {
-    whereClauses.push(`recorded_at <= $${paramIndex++}`);
-    params.push(filters.to);
-  }
-
-  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")} ` : "";
-
-  // query unnesting events to group by bucket, camera, class and direction
+  // 3. Postgres does the heavy grouping, returning exactly one row per vehicle class
   const query = `
     SELECT 
-      time_bucket($1::interval, recorded_at) AS time_interval,
-      source,
       vehicle_class,
-      direction,
-      COUNT(*) AS total_count,
-      ROUND(AVG(confidence::numeric), 2) AS avg_confidence
-    FROM traffic_telemetry
+      ${aggFunc}::int AS total_count
+    FROM ${tableName}
     ${whereSql}
-    GROUP BY time_interval, source, vehicle_class, direction
-    ORDER BY time_interval DESC, total_count DESC;
+    GROUP BY vehicle_class
+    ORDER BY total_count DESC
   `;
 
   const { rows } = await dbPool.query(query, params);

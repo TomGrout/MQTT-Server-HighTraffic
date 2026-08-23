@@ -12,7 +12,7 @@ const app = express();
 export const server = http.createServer(app);
 
 // 2. Attach WebSocket Server to the HTTP Server
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, path: "/ws/" });
 
 wss.on("connection", (ws: WebSocket) => {
   console.log(`[WebSocket] Client connected. Total active: ${wss.clients.size}`);
@@ -38,11 +38,6 @@ export function broadcast(payload: TelemetryPayload) {
     }
   });
 }
-
-app.use(cors({
-  origin: ["localhost:5173"],
-  credentials: true
-}))
 
 app.use(compression({
   threshold: 1024,
